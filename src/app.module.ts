@@ -7,6 +7,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import { WorkspacesModule } from './workspaces/workspaces.module';
+import { MailsModule } from './mails/mails.module';
+import { InvitesModule } from './invites/invites.module';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     UsersModule,
     AuthModule,
     WorkspacesModule,
+    MailsModule,
+    InvitesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

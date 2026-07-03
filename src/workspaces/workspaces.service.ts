@@ -11,11 +11,13 @@ import { Workspace } from './schemas/workspace.schema';
 import { Model, Types } from 'mongoose';
 import { AuthorizedUser } from 'src/shared/types/auth-user';
 import { WorkspaceRole } from './constants/workspace-role';
+import { MailsService } from 'src/mails/mails.service';
 
 @Injectable()
 export class WorkspacesService {
   constructor(
     @InjectModel(Workspace.name) private workspaceModel: Model<Workspace>,
+    private readonly mailsService: MailsService,
   ) {}
   async create({ name }: CreateWorkspaceDto, user: AuthorizedUser) {
     const isAlreadyExists = await this.workspaceModel
@@ -47,7 +49,6 @@ export class WorkspacesService {
       );
 
     //TODO: Implement default public channel creation once workspace created
-
     return { workspace: createdWorkspace };
   }
 
@@ -105,5 +106,31 @@ export class WorkspacesService {
         'Error while deleting workspace. Please try again later',
       );
     return { success: true };
+  }
+
+  async addMemberToWorkspace(
+    userId: string,
+    workspaceId: string,
+    role: WorkspaceRole,
+  ) {
+    const updatedWorkspace = await this.workspaceModel.findByIdAndUpdate(
+      workspaceId,
+      {
+        $addToSet: {
+          members: {
+            userId: new Types.ObjectId(userId),
+            role,
+            joinedAt: new Date(),
+          },
+        },
+      },
+    );
+
+    if (!updatedWorkspace)
+      throw new InternalServerErrorException(
+        'Error while adding member to workspace. Please try again later',
+      );
+
+    return updatedWorkspace;
   }
 }
