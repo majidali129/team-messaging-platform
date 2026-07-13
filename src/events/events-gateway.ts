@@ -23,7 +23,11 @@ import type {
 
 @WebSocketGateway({
   cors: {
-    origin: process.env.CLIENT_URL,
+    origin: [
+      'https://teams-messaging-client.vercel.app',
+      'http://localhost:5173',
+    ],
+    methods: ['GET', 'POST'],
     credentials: true,
   },
   namespace: '/chats',
@@ -138,7 +142,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage(ChatEvents.TYPING_UPDATE)
-  async handleTypingUpdate(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: TypingUpdatePayload){
+  async handleTypingUpdate(
+    @ConnectedSocket() socket: AuthenticatedSocket,
+    @MessageBody() payload: TypingUpdatePayload,
+  ) {
     socket.to(payload.chatKey).emit(ChatEvents.TYPING_UPDATE, {
       chatKey: payload.chatKey,
       userId: payload.userId,
@@ -146,7 +153,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       isTyping: payload.isTyping,
     });
   }
-
 
   private extractToken(socket: AuthenticatedSocket) {
     const token =

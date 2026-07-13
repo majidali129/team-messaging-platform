@@ -4,11 +4,9 @@ import cookieParser from 'cookie-parser';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { TransformInterceptor } from './shared/interceptors/transform.interceptor';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
-import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  const configService = new ConfigService();
   app.use(cookieParser());
   app.useGlobalPipes(
     new ValidationPipe({
@@ -35,10 +33,26 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalFilters(new HttpExceptionFilter());
 
+  const allowedOrigins = [
+    'https://teams-messaging-client.vercel.app',
+    'http://localhost:5173',
+  ];
+
   app.enableCors({
-    origin: 'https://teams-messaging-client.majidaliofficial129.workers.dev',
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'), false);
+      }
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
-  await app.listen(process.env.PORT ?? 8000);
+  await app.listen(process.env.PORT ?? 8000, '0.0.0.0');
 }
 bootstrap();
