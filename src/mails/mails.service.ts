@@ -49,7 +49,7 @@ export class MailsService {
         <table width="100%" max-width="500px" border="0" cellspacing="0" cellpadding="0" style="background-color: #ffffff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05); overflow: hidden; max-width: 500px;">
           <tr>
             <td align="center" style="padding: 32px 40px 20px 40px;">
-              <div style="font-size: 24px; font-weight: 700; color: #4F46E5; letter-spacing: -0.5px;">Acme Corp</div>
+              <div style="font-size: 24px; font-weight: 700; color: #4F46E5; letter-spacing: -0.5px;">Buzz</div>
             </td>
           </tr>
           <tr>

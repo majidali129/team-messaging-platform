@@ -2,10 +2,11 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { WorkspaceRole } from 'src/workspaces/constants/workspace-role';
 import { InviteStatus } from '../constants/status';
+import mongooseLeanVirtuals from 'mongoose-lean-virtuals';
 
 export type InviteDocument = HydratedDocument<Invite>;
 
-@Schema({ timestamps: true })
+@Schema({ timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } })
 export class Invite {
   @Prop({
     workspaceId: [true, 'Workspace ID is required'],
@@ -68,4 +69,4 @@ export class Invite {
   acceptedAt: Date;
 }
 
-export const InviteSchema = SchemaFactory.createForClass(Invite);
+export const InviteSchema = SchemaFactory.createForClass(Invite).plugin(mongooseLeanVirtuals)

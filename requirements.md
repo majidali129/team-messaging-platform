@@ -176,16 +176,18 @@ Each user only ever joins DM rooms they are a participant in.
 ```ts
 {
   content?: string;
+  status:  'delivered' | 'pending' | 'read' | 'unRead';
+  readBy?: ObjectId | Array<ObjecId>;
+  readAt: Date;
   type: 'text' | 'file';
-  fileUrl?: string;
-  fileName?: string;
+ attachment?: {url: string, type: string, name: string}
   senderId: ObjectId;
-  channelId?: ObjectId;
-  dmThreadId?: string;
+  conversationId: ObjectId;
   prevMessageId?: ObjectId;
-  mentions: ObjectId[];
+  mentions: ObjectId[] | []
   isDeleted: boolean;
   isEdited: boolean;
+  reactions?: string[]
   createdAt: Date;
   updatedAt: Date;
 }

@@ -21,7 +21,7 @@ import { WorkspaceAccessGuard } from './guards/workspace-access.guard';
 @UseGuards(AuthGuard)
 @Controller('workspaces')
 export class WorkspacesController {
-  constructor(private readonly workspacesService: WorkspacesService) {}
+  constructor(private readonly workspacesService: WorkspacesService) { }
 
   @Post()
   async create(
@@ -40,23 +40,43 @@ export class WorkspacesController {
   }
 
   @Get()
-  async findAll() {
-    const { workspaces } = await this.workspacesService.findAll();
+  async findAll(@User() user: AuthorizedUser) {
+    const { workspaces, totalCount } = await this.workspacesService.findAll(user);
     return {
       statusCode: HttpStatus.OK,
       message: 'Workspaced fetched',
-      data: workspaces,
+      data: {
+        workspaces,
+        totalCount,
+      },
     };
   }
 
   @UseGuards(WorkspaceAccessGuard)
   @Get(':id')
   async findOne(@Param('id') id: string) {
-    const { workspace } = await this.workspacesService.findOne(id);
+    const { workspace, chatsCount } = await this.workspacesService.findOne(id);
     return {
       statusCode: HttpStatus.OK,
       message: 'Workspace fetched',
-      data: workspace,
+      data: {
+        ...workspace,
+        chatsCount,
+      },
+    };
+  }
+
+  @UseGuards(WorkspaceAccessGuard)
+  @Get(':id/members')
+  async getWorkspaceMembers(@Param('id') id: string) {
+    const { members } = await this.workspacesService.getWorkspaceMembers(id);
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Workspace members fetched',
+      data: {
+        members,
+        totalCount: members.length
+      },
     };
   }
 

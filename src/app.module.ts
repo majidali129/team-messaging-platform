@@ -9,6 +9,8 @@ import { CacheModule } from '@nestjs/cache-manager';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 import { MailsModule } from './mails/mails.module';
 import { InvitesModule } from './invites/invites.module';
+import { ChatsModule } from './chats/chats.module';
+import { EventsModule } from './events/events.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { InvitesModule } from './invites/invites.module';
     WorkspacesModule,
     MailsModule,
     InvitesModule,
+    ChatsModule,
+    EventsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

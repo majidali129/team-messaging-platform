@@ -1,0 +1,933 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Message } from './schemas/message.schema';
+import { Model, PipelineStage, Types } from 'mongoose';
+import { CreateChatDto } from './dtos/create-chat.dto';
+import { AuthorizedUser } from 'src/shared/types/auth-user';
+import { Chat } from './schemas/chat.schema';
+import { SendMessageDto } from './dtos/send-message.dto';
+import { MessageStatus } from './constants/message-status';
+import { AddParticipantsDto } from './dtos/add-participants.dto';
+import {
+  normalizeItem,
+  normalizeList,
+} from 'src/shared/utils/normalize-response';
+
+@Injectable()
+export class ChatsService {
+  constructor(
+    @InjectModel(Message.name) private readonly messageModel: Model<Message>,
+    @InjectModel(Chat.name) private readonly chatModel: Model<Chat>,
+  ) {}
+
+  async createChat(dto: CreateChatDto, user: AuthorizedUser) {
+    const isChannel = dto.isChannel ?? false;
+
+    if (isChannel) {
+      if (!dto.name) throw new BadRequestException('Chat name is requred');
+
+      const chatKey = `${dto.workspaceId}:${dto.name.toLowerCase().replace(/ /g, '-')}`;
+      const existingChat = await this.chatModel.exists({ chatKey });
+      if (existingChat)
+        throw new BadRequestException(
+          'A channel with this name already exists in the workspace.',
+        );
+
+      const participants = dto.participants
+        ? [user.id, ...dto.participants]
+        : [user.id];
+
+      const createdChat = await this.chatModel.create({
+        chatKey: chatKey,
+        workspaceId: new Types.ObjectId(dto.workspaceId),
+        name: dto.name,
+        isChannel,
+        participants: participants.map((p) => new Types.ObjectId(p)),
+      });
+      return this.getSingleChat(createdChat.chatKey, user.id);
+    } else {
+      if (!dto.participants || dto.participants.length !== 1) {
+        throw new BadRequestException(
+          'A 1:1 chat must have exactly one participant (the other user).',
+        );
+      }
+
+      const ids = [user.id, dto.participants[0]]
+        .map((id) => id.toString())
+        .sort();
+
+      const chatKey = `${dto.workspaceId}:${ids[0]}:${ids[1]}`;
+      const existingChat = await this.chatModel
+        .findOne({ chatKey })
+        .select('chatKey')
+        .lean();
+      if (existingChat)
+        return this.getSingleChat(existingChat.chatKey, user.id);
+
+      await this.chatModel.create({
+        chatKey: chatKey,
+        workspaceId: new Types.ObjectId(dto.workspaceId),
+        isChannel,
+        participants: ids.map((id) => new Types.ObjectId(id)),
+      });
+      return this.getSingleChat(chatKey, user.id);
+    }
+  }
+
+  async addParticipantsToChat(
+    dto: AddParticipantsDto,
+    user: AuthorizedUser,
+    chatId: string,
+  ) {
+    const updatedChat = await this.chatModel.findByIdAndUpdate(
+      { _id: new Types.ObjectId(chatId) },
+      {
+        $addToSet: {
+          participants: { $each: dto.participants },
+        },
+      },
+      { returnDocument: 'after' },
+    );
+
+    if (!updatedChat)
+      throw new NotFoundException('Chat not found OR has already been deleted');
+
+    return this.getSingleChat(updatedChat.chatKey, user.id);
+  }
+
+  async getAllChats(workspaceId: string, userId: string) {
+    const [chats, total] = await Promise.all([
+      this.chatModel.aggregate([
+        {
+          $match: {
+            workspaceId: new Types.ObjectId(workspaceId),
+            participants: { $in: [new Types.ObjectId(userId)] },
+          },
+        },
+        {
+          $sort: {
+            updatedAt: -1,
+            _id: -1,
+          },
+        },
+        {
+          $lookup: {
+            from: 'users',
+            let: {
+              participantIds: '$participants',
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $in: ['$_id', '$$participantIds'],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  name: 1,
+                  email: 1,
+                },
+              },
+            ],
+            as: 'participants',
+          },
+        },
+        {
+          $lookup: {
+            from: 'messages',
+            let: {
+              messageId: '$lastMessageId',
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $eq: ['$_id', '$$messageId'],
+                  },
+                },
+              },
+              {
+                $lookup: {
+                  from: 'users',
+                  localField: 'senderId',
+                  foreignField: '_id',
+                  pipeline: [
+                    {
+                      $project: {
+                        _id: 0,
+                        id: '$_id',
+                        name: 1,
+                        email: 1,
+                      },
+                    },
+                  ],
+                  as: 'sender',
+                },
+              },
+              {
+                $set: {
+                  sender: {
+                    $arrayElemAt: ['$sender', 0],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  content: {
+                    $cond: ['$isDeleted', null, '$content'],
+                  },
+                  createdAt: 1,
+                  sender: 1,
+                  attachments: 1,
+                },
+              },
+            ],
+            as: 'lastMessage',
+          },
+        },
+        {
+          $set: {
+            lastMessage: {
+              $arrayElemAt: ['$lastMessage', 0],
+            },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            id: '$_id',
+            chatKey: 1,
+            workspaceId: 1,
+            name: 1,
+            isChannel: 1,
+            lastMessage: 1,
+            participants: 1,
+            unreadCount: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ]),
+      this.chatModel.countDocuments({
+        workspaceId: new Types.ObjectId(workspaceId),
+      }),
+    ]);
+    return { chats, total };
+  }
+
+  async getChatsCount(workspaceId: string) {
+    return this.chatModel.countDocuments({
+      workspaceId: new Types.ObjectId(workspaceId),
+    });
+  }
+
+  async getSingleChat(chatKey: string, currentUserId: string) {
+    const currentUserObjectId = new Types.ObjectId(currentUserId);
+
+    const [chat] = await this.chatModel.aggregate([
+      {
+        $match: {
+          chatKey,
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          let: {
+            participantIds: {
+              $ifNull: ['$participants', []],
+            },
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $in: ['$_id', '$$participantIds'],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                name: 1,
+                email: 1,
+                avatar: 1,
+              },
+            },
+          ],
+          as: 'participants',
+        },
+      },
+      {
+        $lookup: {
+          from: 'messages',
+          let: {
+            lastMessageId: '$lastMessageId',
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: ['$_id', '$$lastMessageId'],
+                },
+              },
+            },
+            {
+              $lookup: {
+                from: 'users',
+                let: {
+                  senderId: '$senderId',
+                },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $eq: ['$_id', '$$senderId'],
+                      },
+                    },
+                  },
+                  {
+                    $project: {
+                      _id: 0,
+                      id: '$_id',
+                      name: 1,
+                      email: 1,
+                      avatar: 1,
+                    },
+                  },
+                ],
+                as: 'sender',
+              },
+            },
+            {
+              $set: {
+                sender: {
+                  $arrayElemAt: ['$sender', 0],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                content: {
+                  $cond: ['$isDeleted', null, '$content'],
+                },
+                createdAt: 1,
+                sender: 1,
+                attachments: 1,
+              },
+            },
+          ],
+          as: 'lastMessage',
+        },
+      },
+      {
+        $set: {
+          lastMessage: {
+            $arrayElemAt: ['$lastMessage', 0],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: 'messages',
+          let: {
+            currentChatKey: '$chatKey',
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    {
+                      $eq: ['$chatKey', '$$currentChatKey'],
+                    },
+                    {
+                      $ne: ['$senderId', currentUserObjectId],
+                    },
+                    {
+                      $not: [
+                        {
+                          $in: [
+                            currentUserObjectId,
+                            {
+                              $ifNull: ['$readBy', []],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      $eq: ['$isDeleted', false],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              $count: 'count',
+            },
+          ],
+          as: 'unread',
+        },
+      },
+      {
+        $set: {
+          unreadCount: {
+            $ifNull: [
+              {
+                $arrayElemAt: ['$unread.count', 0],
+              },
+              0,
+            ],
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          id: '$_id',
+          chatKey: 1,
+          workspaceId: 1,
+          name: 1,
+          isChannel: 1,
+          lastMessage: 1,
+          participants: 1,
+          unreadCount: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    ]);
+
+    if (!chat) {
+      throw new NotFoundException('Chat not found');
+    }
+
+    return chat;
+  }
+
+  async updateLastMessage(
+    chatKey: string,
+    messageId: Types.ObjectId,
+  ): Promise<void> {
+    await this.chatModel
+      .findOneAndUpdate(
+        { chatKey },
+        {
+          lastMessageId: new Types.ObjectId(messageId),
+        },
+      )
+      .lean();
+  }
+
+  async sendMessage(user: AuthorizedUser, dto: SendMessageDto) {
+    await this.getSingleChat(dto.chatKey, user.id);
+
+    const createdMsg = await this.messageModel.create({
+      content: dto.content,
+      senderId: new Types.ObjectId(user.id),
+      chatKey: dto.chatKey,
+      status: MessageStatus.delivered,
+      mentions: (dto.mentions ?? []).map((id) => new Types.ObjectId(id)),
+      attachments: dto.attachments ?? [],
+    });
+
+    await this.updateLastMessage(dto.chatKey, createdMsg._id);
+
+    const message = await this.getMessageById(createdMsg._id.toString());
+    return message;
+  }
+
+  async getChatMessages(chatKey: string) {
+    const [messages, total] = await Promise.all([
+      this.messageModel.aggregate([
+        {
+          $match: {
+            chatKey,
+          },
+        },
+        {
+          $sort: {
+            createdAt: 1,
+          },
+        },
+        {
+          $lookup: {
+            from: 'users',
+            let: {
+              senderId: '$senderId',
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $eq: ['$_id', '$$senderId'],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  name: 1,
+                  email: 1,
+                },
+              },
+            ],
+            as: 'sender',
+          },
+        },
+        {
+          $set: {
+            sender: {
+              $arrayElemAt: ['$sender', 0],
+            },
+          },
+        },
+        {
+          $lookup: {
+            from: 'users',
+            let: {
+              readerIds: {
+                $ifNull: ['$readBy', []],
+              },
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $in: ['$_id', '$$readerIds'],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  name: 1,
+                  email: 1,
+                },
+              },
+            ],
+            as: 'readBy',
+          },
+        },
+        {
+          $lookup: {
+            from: 'users',
+            let: {
+              mentionedUserIds: {
+                $ifNull: ['$mentions', []],
+              },
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $in: ['$_id', '$$mentionedUserIds'],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  name: 1,
+                },
+              },
+            ],
+            as: 'mentions',
+          },
+        },
+        {
+          $lookup: {
+            from: 'messages',
+            let: {
+              previousMessageId: '$prevMessageId',
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $eq: ['$_id', '$$previousMessageId'],
+                  },
+                },
+              },
+              {
+                $lookup: {
+                  from: 'users',
+                  let: {
+                    previousSenderId: '$senderId',
+                  },
+                  pipeline: [
+                    {
+                      $match: {
+                        $expr: {
+                          $eq: ['$_id', '$$previousSenderId'],
+                        },
+                      },
+                    },
+                    {
+                      $project: {
+                        _id: 0,
+                        id: '$_id',
+                        name: 1,
+                        email: 1,
+                      },
+                    },
+                  ],
+                  as: 'sender',
+                },
+              },
+              {
+                $set: {
+                  sender: {
+                    $arrayElemAt: ['$sender', 0],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  content: 1,
+                  createdAt: 1,
+                  attachments: 1,
+                  isDeleted: 1,
+                  sender: 1,
+                },
+              },
+            ],
+            as: 'prevMessage',
+          },
+        },
+        {
+          $set: {
+            prevMessage: {
+              $arrayElemAt: ['$prevMessage', 0],
+            },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            id: '$_id',
+            content: 1,
+            sender: 1,
+            attachments: 1,
+            readBy: 1,
+            readAt: 1,
+            isDeleted: 1,
+            isEdited: 1,
+            status: 1,
+            chatKey: 1,
+            reactions: 1,
+            mentions: 1,
+            prevMessage: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ]),
+      this.messageModel.countDocuments({
+        chatKey,
+      }),
+    ]);
+    return { messages, total };
+  }
+
+  async getMessageById(messageId: string) {
+    const [message] = await this.messageModel.aggregate(
+      this.buildMessagePipeline({
+        _id: new Types.ObjectId(messageId),
+      }),
+    );
+
+    if (!message) {
+      throw new NotFoundException('Message not found');
+    }
+
+    return message;
+  }
+
+  async markMessageAsRead(messageId: string, userId: string): Promise<void> {
+    await this.messageModel
+      .findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(messageId),
+          senderId: { $ne: new Types.ObjectId(userId) },
+          readBy: { $ne: new Types.ObjectId(userId) },
+        },
+        {
+          $addToSet: { readBy: new Types.ObjectId(userId) },
+          $set: { status: MessageStatus.read, readAt: new Date() },
+        },
+      )
+      .lean();
+  }
+
+  async markAllMessagesAsRead(chatKey: string, userId: string): Promise<void> {
+    await this.messageModel
+      .updateMany(
+        {
+          chatKey,
+          senderId: { $ne: new Types.ObjectId(userId) },
+          readBy: { $ne: new Types.ObjectId(userId) },
+        },
+        {
+          $addToSet: { readBy: new Types.ObjectId(userId) },
+          $set: { status: MessageStatus.read, readAt: new Date() },
+        },
+      )
+      .lean();
+  }
+
+  async deleteMessage(msgId: string, userId: string) {
+    const message = await this.messageModel.findById(msgId);
+    if (!message)
+      throw new NotFoundException(
+        'Message not found OR has already been deleted',
+      );
+
+    if (message.senderId.toString() !== userId)
+      throw new ForbiddenException(
+        'Forbidden: You can only delete your own messages',
+      );
+
+    message.isDeleted = true;
+    await message.save();
+  }
+
+  async editMessage(messageId: string, userId: string, dto: SendMessageDto) {
+    const message = await this.messageModel.findById(messageId);
+
+    if (!message) {
+      throw new NotFoundException('Message not found');
+    }
+
+    if (message.senderId.toString() !== userId) {
+      throw new ForbiddenException(
+        'Forbidden: You can only edit your own messages',
+      );
+    }
+
+    if (dto.content !== undefined) {
+      message.content = dto.content;
+    }
+
+    if (dto.attachments !== undefined) {
+      message.attachments = dto.attachments;
+    }
+
+    if (dto.mentions !== undefined) {
+      message.mentions = dto.mentions.map((id) => new Types.ObjectId(id));
+    }
+
+    message.isEdited = true;
+
+    await message.save();
+
+    return this.getMessageById(messageId);
+  }
+
+  private buildMessagePipeline(
+    match: Record<string, unknown>,
+  ): PipelineStage[] {
+    return [
+      {
+        $match: match,
+      },
+      {
+        $lookup: {
+          from: 'users',
+          let: {
+            senderId: '$senderId',
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: ['$_id', '$$senderId'],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                name: 1,
+                email: 1,
+              },
+            },
+          ],
+          as: 'sender',
+        },
+      },
+      {
+        $set: {
+          sender: {
+            $arrayElemAt: ['$sender', 0],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          let: {
+            readerIds: {
+              $ifNull: ['$readBy', []],
+            },
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $in: ['$_id', '$$readerIds'],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                name: 1,
+                email: 1,
+              },
+            },
+          ],
+          as: 'readBy',
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          let: {
+            mentionIds: {
+              $ifNull: ['$mentions', []],
+            },
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $in: ['$_id', '$$mentionIds'],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                name: 1,
+              },
+            },
+          ],
+          as: 'mentions',
+        },
+      },
+      {
+        $lookup: {
+          from: 'messages',
+          let: {
+            previousMessageId: '$prevMessageId',
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: ['$_id', '$$previousMessageId'],
+                },
+              },
+            },
+            {
+              $lookup: {
+                from: 'users',
+                let: {
+                  senderId: '$senderId',
+                },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $eq: ['$_id', '$$senderId'],
+                      },
+                    },
+                  },
+                  {
+                    $project: {
+                      _id: 0,
+                      id: '$_id',
+                      name: 1,
+                      email: 1,
+                    },
+                  },
+                ],
+                as: 'sender',
+              },
+            },
+            {
+              $set: {
+                sender: {
+                  $arrayElemAt: ['$sender', 0],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                content: 1,
+                createdAt: 1,
+                sender: 1,
+                attachments: 1,
+                isDeleted: 1,
+              },
+            },
+          ],
+          as: 'prevMessage',
+        },
+      },
+      {
+        $set: {
+          prevMessage: {
+            $arrayElemAt: ['$prevMessage', 0],
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          id: '$_id',
+          content: 1,
+          sender: 1,
+          attachments: 1,
+          readBy: 1,
+          readAt: 1,
+          isDeleted: 1,
+          isEdited: 1,
+          status: 1,
+          chatKey: 1,
+          reactions: 1,
+          mentions: 1,
+          prevMessage: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    ];
+  }
+}

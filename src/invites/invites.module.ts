@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { InvitesController } from './invites.controller';
 import { InvitesService } from './invites.service';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -9,6 +9,8 @@ import {
   Workspace,
   WorkspaceSchema,
 } from 'src/workspaces/schemas/workspace.schema';
+import { ChatsModule } from 'src/chats/chats.module';
+import { WorkspacesModule } from 'src/workspaces/workspaces.module';
 
 @Module({
   controllers: [InvitesController],
@@ -17,7 +19,10 @@ import {
       { name: Invite.name, schema: InviteSchema },
       { name: Workspace.name, schema: WorkspaceSchema },
     ]),
+    ChatsModule,
+    forwardRef(() => WorkspacesModule)
   ],
-  providers: [InvitesService, MailsService, WorkspacesService],
+  providers: [InvitesService, MailsService],
+  exports: [InvitesService]
 })
 export class InvitesModule {}

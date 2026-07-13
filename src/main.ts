@@ -4,9 +4,11 @@ import cookieParser from 'cookie-parser';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { TransformInterceptor } from './shared/interceptors/transform.interceptor';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
+import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const configService = new ConfigService();
   app.use(cookieParser());
   app.useGlobalPipes(
     new ValidationPipe({
@@ -23,7 +25,7 @@ async function bootstrap() {
         );
 
         return new BadRequestException({
-          message: 'Validation failed',
+          message: 'Validation_failed',
           errors: formatedErrors,
         });
       },
@@ -33,7 +35,10 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  app.enableCors();
-  await app.listen(process.env.PORT ?? 3000);
+  app.enableCors({
+    origin: 'https://teams-messaging-client.majidaliofficial129.workers.dev',
+    credentials: true,
+  });
+  await app.listen(process.env.PORT ?? 8000);
 }
 bootstrap();

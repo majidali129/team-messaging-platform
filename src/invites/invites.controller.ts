@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { InvitesService } from './invites.service';
@@ -13,19 +14,20 @@ import { User } from 'src/shared/decorators/user.decorator';
 import type { AuthorizedUser } from 'src/shared/types/auth-user';
 import { AuthGuard } from 'src/shared/guards/auth.guard';
 import { AcceptInviteDto } from './dtos/accept-invite.dto';
+import { InviteStatus } from './constants/status';
 
 @UseGuards(AuthGuard)
-@Controller('/workspaces/:workspaceId/invites')
+@Controller('invites')
 export class InvitesController {
   constructor(private readonly invitesService: InvitesService) {}
 
   @Post()
   async createInvite(
     @Body() dto: CreateInviteDto,
-    @Param('workspaceId') workspaceId: string,
+    @Query() query: { workspaceId: string },
     @User() user: AuthorizedUser,
   ) {
-    await this.invitesService.createInvite(dto, workspaceId, user);
+    await this.invitesService.createInvite(dto, query.workspaceId, user);
     return {
       statusCode: HttpStatus.CREATED,
       message:
@@ -33,33 +35,44 @@ export class InvitesController {
     };
   }
 
-  @Post(':id/accept')
-  async acceptInvite(
+  @Post(':id/respond')
+  async respondToInvite(
     @Body() dto: AcceptInviteDto,
-    @Param() params: { workspaceId: string; id: string },
+    @Param('id') id: string,
     @User() user: AuthorizedUser,
   ) {
-    await this.invitesService.acceptInvite(
+    await this.invitesService.respondToInvite(
       dto,
-      params.workspaceId,
-      params.id,
+      id,
       user,
     );
+    const message = dto.status === InviteStatus.accepted ? 'Accepted' : 'Declined';
+    const successMessage = dto.status === InviteStatus.accepted ? 'You have accepted the invite' : 'You have declined the invite';
     return {
       statusCode: HttpStatus.OK,
       message:
-        'Invite accepted successfully. You are now a member of the workspace',
+        `Invite ${message} successfully. ${successMessage}`,
     };
   }
 
   @Get()
-  async getAllInvitesForWorkspace(@Param('workspaceId') workspaceId: string) {
-    const invites =
-      await this.invitesService.getAllInvitesForWorkspace(workspaceId);
+  async getAllInvitesForWorkspace(@Query() query: { workspaceId: string }) {
+    const { invites, totalCount } =
+      await this.invitesService.getAllInvitesForWorkspace(query.workspaceId);
     return {
       statusCode: HttpStatus.OK,
       message: 'Invites fetched successfully',
-      data: invites,
+      data: { invites, totalCount },
+    };
+  }
+
+  @Get('/received')
+  async getReceivedInvitesForUser(@User() user: AuthorizedUser) {
+    const { invites, total } = await this.invitesService.getReceivedInvitesForUser(user.email);
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Received invites fetched successfully',
+      data: { invites, total },
     };
   }
 }

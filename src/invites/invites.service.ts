@@ -1,6 +1,9 @@
 import {
+  ForbiddenException,
+  forwardRef,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   InternalServerErrorException,
   UnauthorizedException,
@@ -17,13 +20,14 @@ import { ConfigService } from '@nestjs/config';
 import bcrypt from 'bcrypt';
 import { AcceptInviteDto } from './dtos/accept-invite.dto';
 import { WorkspacesService } from 'src/workspaces/workspaces.service';
+import { normalizeList } from 'src/shared/utils/normalize-response';
 
 @Injectable()
 export class InvitesService {
   constructor(
     @InjectModel(Invite.name) private inviteModel: Model<Invite>,
     private readonly mailsService: MailsService,
-    private readonly workspaceService: WorkspacesService,
+    @Inject(forwardRef(() => WorkspacesService)) private readonly workspaceService: WorkspacesService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
@@ -32,7 +36,6 @@ export class InvitesService {
     workspaceId: string,
     user: AuthorizedUser,
   ) {
-    console.log('user', user);
     const inviteToken = await this.generateToken({ email, workspaceId });
     const hashedToken = await bcrypt.hash(inviteToken, 10);
     const invite = {
@@ -72,50 +75,112 @@ export class InvitesService {
     return createdInvite;
   }
 
-  async acceptInvite(
-    { token }: AcceptInviteDto,
-    workspaceId: string,
+  async respondToInvite(
+    { workspaceId, token, status }: AcceptInviteDto,
     inviteId: string,
     user: AuthorizedUser,
   ) {
-    const decoded: { email: string; workspaceId: string } =
-      await this.jwtService.verifyAsync(token, {
-        secret: this.configService.get<string>('INVITE_SECRET'),
-      });
+
     const invite = await this.inviteModel.findOne({
       _id: new Types.ObjectId(inviteId),
-      workspaceId: new Types.ObjectId(workspaceId),
       status: InviteStatus.pending,
-      email: decoded.email,
+      expiresAt: { $gt: new Date() },
     });
 
     if (!invite)
       throw new HttpException(
-        'Invalid invite or already accepted',
+        'Invalid invite or expired',
         HttpStatus.BAD_REQUEST,
       );
+    if (token) {
+      await this.jwtService.verifyAsync(token, {
+        secret: this.configService.get<string>('INVITE_SECRET'),
+      });
 
     const isTokenValid = await bcrypt.compare(token, invite.token || '');
     if (!isTokenValid)
       throw new UnauthorizedException('Unauthorized: Invalid invite token');
-
-    invite.status = InviteStatus.accepted;
-    invite.acceptedAt = new Date();
+  }else {
+    if(invite.email !== user.email)
+      throw new ForbiddenException(
+        'Forbidden: You are not the invitee',
+      );
+  }
+    invite.status = status === 'accepted' ? InviteStatus.accepted : InviteStatus.declined;
+    if (status === 'accepted') {
+      invite.acceptedAt = new Date();
+    }
     invite.token = undefined;
 
     await invite.save({ validateBeforeSave: false });
+   if(status === 'accepted') {
     await this.workspaceService.addMemberToWorkspace(
       user.id,
-      workspaceId,
+      workspaceId || invite.workspaceId.toString(),
       invite.role,
     );
   }
+}
 
   async getAllInvitesForWorkspace(workspaceId: string) {
-    return await this.inviteModel.find({
+    const [aggregatedInvites, totalCount] = await Promise.all([this.inviteModel.aggregate([
+      {
+        $match: {
+          workspaceId: new Types.ObjectId(workspaceId),
+        }
+      },
+      {
+        $lookup: {
+          from: 'users',
+          localField: 'invitedBy',
+          foreignField: '_id',
+          as: 'invitedBy',
+        }
+      },
+      {
+        $unwind: '$invitedBy',
+      },
+      {
+        $project: {
+          id: '$_id',
+          _id: 0,
+          email: 1,
+          role: 1,
+          status: 1,
+          "invitedBy.id": "$invitedBy._id",
+          "invitedBy.name": "$invitedBy.name",
+          "invitedBy.email": "$invitedBy.email",
+          acceptedAt: 1,
+          expiresAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        }
+      },
+    ]), 
+  this.inviteModel.countDocuments({
       workspaceId: new Types.ObjectId(workspaceId),
-    });
+    }).lean().exec(),
+  ]);
+  return { invites: aggregatedInvites, totalCount };
   }
+
+  async getReceivedInvitesForUser(email: string) {
+    const [invites, total] = await Promise.all([
+      this.inviteModel.find({
+        email: email,
+        status: InviteStatus.pending,
+        expiresAt: { $gt: new Date() },
+      }).populate('workspaceId', 'name _id').populate('invitedBy', 'name email _id').select('_id workspaceId email role status invitedBy expiresAt acceptedAt createdAt updatedAt updatedAt')
+      .lean().exec(),
+      this.inviteModel.countDocuments({
+        email: email,
+        status: InviteStatus.pending,
+        expiresAt: { $gt: new Date() },
+      }).lean().exec()
+    ]);
+    return { invites: normalizeList(invites), total };
+  }
+
   private async generateToken(payload: {
     email: string;
     workspaceId: string;

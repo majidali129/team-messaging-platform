@@ -32,6 +32,7 @@ export class AuthGuard implements CanActivate {
       req.user = {
         id: decoded.sub,
         name: decoded.name,
+        email: decoded.email,
       };
 
       return true;

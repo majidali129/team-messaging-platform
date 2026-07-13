@@ -23,7 +23,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @Post('/signup')
+  @Post('/sign-up')
   @UseInterceptors(FileInterceptor('avatar'))
   async signUp(@Body() body: CreateUserDto) {
     await this.authService.signUp(body);
@@ -34,7 +34,7 @@ export class AuthController {
   }
 
   @HttpCode(HttpStatus.OK)
-  @Post('/login')
+  @Post('/sign-in')
   async login(
     @Body() body: LoginUserDto,
     @Res({ passthrough: true }) res: Response,
