@@ -27,7 +27,7 @@ import type {
       'https://teams-messaging-client.vercel.app',
       'http://localhost:5173',
     ],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'PUT'],
     credentials: true,
   },
   namespace: '/chats',
