@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model } from 'mongoose';
@@ -23,5 +23,11 @@ export class UsersService {
     const currentUser = await this.userModel.findById(user.id).select('-password -refreshToken -__v -createdAt -updatedAt').lean().exec();
     if (!currentUser) throw new UnauthorizedException('Unauthorized Access');
     return normalizeItem(currentUser);
+  }
+
+  async findById(id: string) {
+    const user = await this.userModel.findById(id).select('name email createdAt').lean().exec();
+    if (!user) throw new NotFoundException('User not found');
+    return normalizeItem(user);
   }
 }

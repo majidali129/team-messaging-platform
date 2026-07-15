@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { MessageAttachment } from '../constants/message-attachment';
+import { MessageAttachmentType } from '../constants/message-attachment';
 
 @Schema({ _id: false })
 export class Attachment {
@@ -9,9 +9,9 @@ export class Attachment {
   @Prop({
     required: true,
     type: String,
-    enum: Object.values(MessageAttachment),
+    enum: Object.values(MessageAttachmentType),
   })
-  type: 'image' | 'video' | 'audio' | 'document';
+  type: MessageAttachmentType;
 
   @Prop({ required: true, trim: true })
   name: string;

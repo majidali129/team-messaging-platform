@@ -1,0 +1,67 @@
+import { Socket } from 'socket.io';
+import { AuthorizedUser } from 'src/shared/types/auth-user';
+import { WorkspaceRole } from 'src/workspaces/constants/workspace-role';
+import type { MessageAttachmentType } from '../constants/message-attachment';
+
+export interface AuthenticatedSocket extends Socket {
+  user: AuthorizedUser;
+}
+
+// Incoming payloads (client → server)
+export interface JoinRoomPayload {
+  chatKey: string;
+}
+
+export interface MessageAttachment {
+  url: string;
+  type: MessageAttachmentType;
+  name: string;
+}
+
+export interface SendMessagePayload {
+  chatKey: string;
+  content: string;
+  mentions?: string[];
+  attachments?: MessageAttachment[];
+}
+
+export interface EditMessagePayload extends SendMessagePayload {
+  messageId: string;
+}
+
+export interface MessageDeletedPayload {
+  messageId: string;
+  chatKey: string;
+}
+
+
+export interface TypingUpdatePayload {
+  chatKey: string;
+  userId: string;
+  name: string;
+  isTyping: boolean;
+}
+
+export interface ReadMessagePayload {
+  messageId: string;
+}
+
+export interface PresencePayload {
+  roomKey: string;
+  userId: string;
+  name: string;
+}
+export interface InviteAcceptedPayload {
+  workspaceId: string;
+  roomKey: string;
+  userId: string;
+  name: string;
+  role: WorkspaceRole
+}
+
+export interface MemberRemovedPayload {
+  workspaceId: string;
+  roomKey: string;
+  userId: string;
+  name: string;
+}

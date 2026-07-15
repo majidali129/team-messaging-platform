@@ -11,9 +11,11 @@ import { MailsModule } from './mails/mails.module';
 import { InvitesModule } from './invites/invites.module';
 import { ChatsModule } from './chats/chats.module';
 import { EventsModule } from './events/events.module';
+import {EventEmitterModule} from '@nestjs/event-emitter'
 
 @Module({
   imports: [
+    EventEmitterModule.forRoot(),
     CacheModule.register({ isGlobal: true }),
     ConfigModule.forRoot({ isGlobal: true }),
     MongooseModule.forRoot(process.env.DB_URI!, {

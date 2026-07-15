@@ -1,4 +1,7 @@
-export const ChatEvents = {
+export const Events = {
+  INVITE_ACCEPTED: 'invite:accepted',
+  INVITE_DECLINED: 'invite:declined',
+  MEMBER_REMOVED: 'member:removed',
   // Client → Server
   ROOM_JOIN: 'room:join',
   ROOM_LEAVE: 'room:leave',
@@ -10,6 +13,7 @@ export const ChatEvents = {
   // Server → Client
   MESSAGE_RECEIVE: 'message:receive',
   MESSAGE_DELETED: 'message:deleted',
+  MESSAGE_EDITED: 'message:edited',
   TYPING_UPDATE: 'typing:update',
   PRESENCE_ONLINE: 'presence:online',
   PRESENCE_OFFLINE: 'presence:offline',

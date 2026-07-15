@@ -26,7 +26,7 @@ export class WorkspaceOwnershipGuard implements CanActivate {
       throw new BadRequestException('Invalid workspace ID');
 
     const workspace = await this.workspaceModel
-      .findById(workspaceId)
+      .findById(workspaceId).select('ownerId')
       .lean()
       .exec();
     if (!workspace)

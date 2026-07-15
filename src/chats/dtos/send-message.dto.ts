@@ -1,5 +1,5 @@
 import { IsArray, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
-import { MessageAttachment } from '../constants/message-attachment';
+import { MessageAttachment } from '../types/types';
 
 export class SendMessageDto {
   @IsString({ message: 'Chat key must be a string' })
@@ -16,5 +16,5 @@ export class SendMessageDto {
 
   @IsArray()
   @IsOptional()
-  attachments?: {url: string; type: MessageAttachment; name: string}[];
+  attachments?: MessageAttachment[];
 }

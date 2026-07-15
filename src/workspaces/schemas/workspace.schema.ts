@@ -42,6 +42,14 @@ export class Workspace {
     },
   })
   status: WorkspaceStatus;
+
+  @Prop({
+    required: [true, 'Room key is required'],
+    type: String,
+    unique: [true, 'Room key must be unique'],
+    trim: true,
+  })
+  roomKey: string;
 }
 
 export const WorkspaceSchema = SchemaFactory.createForClass(Workspace);

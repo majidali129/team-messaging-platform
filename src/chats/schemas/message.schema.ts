@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { MessageStatus } from '../constants/message-status';
-import { Attachment, AttachmentSchema } from './message-attachment.schema';
-import { MessageAttachment } from '../constants/message-attachment';
+import { AttachmentSchema } from './message-attachment.schema';
+import type { MessageAttachment } from '../types/types';
+import { MessageType } from '../constants/message-type';
 
 export type MessageDocument = HydratedDocument<Message>;
 
@@ -10,7 +11,7 @@ export type MessageDocument = HydratedDocument<Message>;
 export class Message {
   @Prop({
     required: [true, 'Message content is required'],
-    trim: true,
+    trim: true, 
   })
   content: string;
 
@@ -24,6 +25,17 @@ export class Message {
     default: MessageStatus.pending,
   })
   status: MessageStatus;
+
+  @Prop({
+    required: [true, 'Message type is required'],
+    type: String,
+    enum: {
+      values: Object.values(MessageType),
+      message: `Type must be one of the following: ${Object.values(MessageType).join(', ')}`,
+    },
+    default: MessageType.user,
+  })
+  type: MessageType;
 
   @Prop({
     required: [true, 'Sender ID is required'],
@@ -54,7 +66,7 @@ export class Message {
     type: [AttachmentSchema],
     default: [],
   })
-  attachments?: {url: string; type: MessageAttachment; name: string}[];
+  attachments?: MessageAttachment[];
 
   @Prop({
     type: Types.ObjectId,
@@ -85,6 +97,12 @@ export class Message {
     default: [],
   })
   mentions?: Types.ObjectId[];
+
+  @Prop({
+    type: Object,
+    default: null,
+  })
+  metadata?: Record<string, unknown>;
 }
 
 export const MessageSchema = SchemaFactory.createForClass(Message);

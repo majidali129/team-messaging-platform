@@ -21,6 +21,9 @@ import bcrypt from 'bcrypt';
 import { AcceptInviteDto } from './dtos/accept-invite.dto';
 import { WorkspacesService } from 'src/workspaces/workspaces.service';
 import { normalizeList } from 'src/shared/utils/normalize-response';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Events } from 'src/events/constants/events';
+import { InviteAcceptedPayload } from 'src/chats/types/types';
 
 @Injectable()
 export class InvitesService {
@@ -30,9 +33,10 @@ export class InvitesService {
     @Inject(forwardRef(() => WorkspacesService)) private readonly workspaceService: WorkspacesService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly eventEmitter: EventEmitter2
   ) {}
   async createInvite(
-    { email, role }: CreateInviteDto,
+    { email, role, roomKey }: CreateInviteDto,
     workspaceId: string,
     user: AuthorizedUser,
   ) {
@@ -40,6 +44,7 @@ export class InvitesService {
     const hashedToken = await bcrypt.hash(inviteToken, 10);
     const invite = {
       workspaceId: new Types.ObjectId(workspaceId),
+      roomKey,
       email,
       role,
       token: hashedToken,
@@ -96,6 +101,8 @@ export class InvitesService {
       await this.jwtService.verifyAsync(token, {
         secret: this.configService.get<string>('INVITE_SECRET'),
       });
+      //room to btana 
+
 
     const isTokenValid = await bcrypt.compare(token, invite.token || '');
     if (!isTokenValid)
@@ -113,12 +120,21 @@ export class InvitesService {
     invite.token = undefined;
 
     await invite.save({ validateBeforeSave: false });
-   if(status === 'accepted') {
-    await this.workspaceService.addMemberToWorkspace(
-      user.id,
-      workspaceId || invite.workspaceId.toString(),
-      invite.role,
-    );
+    const payload: InviteAcceptedPayload = {
+      workspaceId: workspaceId || invite.workspaceId.toString(),
+      roomKey: invite.roomKey,
+      userId: user.id,
+      name: user.name,
+      role: invite.role,
+    }
+    if(status === 'accepted') {
+      await this.workspaceService.addMemberToWorkspace(
+        user.id,
+        workspaceId || invite.workspaceId.toString(),
+        invite.role,
+      );
+      this.eventEmitter.emit(Events.INVITE_ACCEPTED, payload)
+
   }
 }
 

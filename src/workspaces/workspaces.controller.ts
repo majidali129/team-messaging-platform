@@ -108,4 +108,15 @@ export class WorkspacesController {
       data: { success },
     };
   }
+
+  @Delete(':id/members/:memberId')
+  @UseGuards(WorkspaceOwnershipGuard)
+  async removeMemberFromWorkspace(@Param('id') id: string, @Param('memberId') memberId: string, @User() user: AuthorizedUser) {
+    const workspace = await this.workspacesService.removeMemberFromWorkspace(id, memberId, user.id);
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Member removed from workspace successfully',
+      data: workspace,
+    };
+  }
 }

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -17,6 +18,10 @@ import { MailsService } from 'src/mails/mails.service';
 import { normalizeItem, normalizeList } from 'src/shared/utils/normalize-response';
 import { ChatsService } from 'src/chats/chats.service';
 import { InvitesService } from 'src/invites/invites.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Events } from 'src/events/constants/events';
+import { UsersService } from 'src/users/users.service';
+import { MemberRemovedPayload } from 'src/chats/types/types';
 
 @Injectable()
 export class WorkspacesService {
@@ -25,6 +30,8 @@ export class WorkspacesService {
     private readonly mailsService: MailsService,
     private readonly chatService: ChatsService,
     @Inject(forwardRef(() => InvitesService)) private readonly invitesService: InvitesService,
+    private readonly userService: UsersService,
+    private eventEmitter: EventEmitter2
   ) { }
   async create({ name }: CreateWorkspaceDto, user: AuthorizedUser) {
     const isAlreadyExists = await this.workspaceModel
@@ -39,7 +46,9 @@ export class WorkspacesService {
         'Workspace with similar name already exists',
       );
 
+    const roomKey = `${name.toLowerCase().replace(/ /g, '-')}-${Math.random().toString(36).substring(2, 15)}`;
     const createdWorkspace = await this.workspaceModel.create({
+      roomKey,
       name,
       ownerId: new Types.ObjectId(user.id),
       members: [
@@ -104,6 +113,7 @@ export class WorkspacesService {
             _id: 0,
             name: 1,
             status: 1,
+            roomKey: 1,
             "owner.id": "$owner._id",
             "owner.name": 1,
             "owner.email": 1,
@@ -116,6 +126,31 @@ export class WorkspacesService {
     ])
 
     return { workspaces: aggregatedWorkspaces, totalCount }
+  }
+
+  async findAllByRoomKey(roomKey: string) {
+    const workspace = await this.workspaceModel.find({ roomKey }).lean().exec();
+    if (!workspace)
+      throw new NotFoundException('Workspace not found');
+    return { workspace: normalizeItem(workspace) };
+  }
+
+  async findAllByUserId(userId: string) {
+    const workspaces = await this.workspaceModel.find(
+      {
+        $or: [
+          {
+            ownerId: new Types.ObjectId(userId),
+          },
+          {
+            "members.userId": new Types.ObjectId(userId),
+          }
+        ]
+      }
+    ).select('roomKey name status -_id').lean().exec();
+    if (!workspaces || workspaces.length === 0)
+      return [];
+    return workspaces;
   }
 
   async findOne(id: string) {
@@ -148,6 +183,7 @@ export class WorkspacesService {
           name: 1,
           status: 1,
           membersCount: 1,
+          roomKey: 1,
           "owner.id": "$owner._id",
           "owner.name": 1,
           "owner.email": 1,
@@ -186,7 +222,7 @@ export class WorkspacesService {
           pipeline: [
             {
               $match: {
-                $expr: {$eq: ["$_id", "$$memberId"]}
+                $expr: { $eq: ["$_id", "$$memberId"] }
               }
             },
             {
@@ -297,4 +333,44 @@ export class WorkspacesService {
 
     return { updatedWorkspace: normalizeItem(updatedWorkspace) };
   }
+   
+
+  async removeMemberFromWorkspace(workspaceId: string, memberId: string, userId: string) {
+    const workspace = await this.workspaceModel.findById(workspaceId).select('roomKey ownerId members').lean().exec();
+    if (!workspace)
+      throw new NotFoundException(
+        'Workspace not found OR has already been deleted',
+      );
+
+      if(workspace.ownerId.toString() !== userId)
+        throw new ForbiddenException(
+          'You are not allowed to remove this member from the workspace as you are not the owner',
+        );
+    const updatedWorkspace = await this.workspaceModel.findByIdAndUpdate(
+      workspaceId,
+      {
+        $pull: {
+          members: {
+            userId: new Types.ObjectId(memberId),
+          },
+        },
+      },
+    ).lean();
+
+    if (!updatedWorkspace)
+      throw new InternalServerErrorException(
+        'Error while removing member from workspace. Please try again later',
+      );
+
+      const member = await this.userService.findById(memberId);
+      const payload: MemberRemovedPayload = {
+        workspaceId,
+        roomKey: workspace.roomKey,
+        userId: member.id,
+        name: member.name,
+      }
+      this.eventEmitter.emit(Events.MEMBER_REMOVED, payload);
+    return this.findOne(workspaceId);
+  }
+
 }

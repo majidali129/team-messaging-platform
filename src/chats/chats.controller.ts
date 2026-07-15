@@ -17,7 +17,6 @@ import type { AuthorizedUser } from 'src/shared/types/auth-user';
 import { SendMessageDto } from './dtos/send-message.dto';
 import { AuthGuard } from 'src/shared/guards/auth.guard';
 import { AddParticipantsDto } from './dtos/add-participants.dto';
-import { normalizeItem } from 'src/shared/utils/normalize-response';
 
 @UseGuards(AuthGuard)
 @Controller()
@@ -128,10 +127,11 @@ export class ChatsController {
 
   @Delete('messages/:id')
   async deleteMessage(@User() user: AuthorizedUser, @Param('id') messageId: string) {
-    await this.chatService.deleteMessage(messageId, user.id);
+    const deletedMessage = await this.chatService.deleteMessage(messageId, user.id);
     return {
       statusCode: HttpStatus.OK,
       message: 'Message deleted',
+      data: deletedMessage,
     };
   }
 

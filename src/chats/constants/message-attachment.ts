@@ -1,4 +1,4 @@
-export enum MessageAttachment {
+export enum MessageAttachmentType {
   image = 'image',
   video = 'video',
   audio = 'audio',

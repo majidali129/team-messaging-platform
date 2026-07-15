@@ -10,4 +10,9 @@ export class CreateInviteDto {
     message: `Workspace status could be either ${Object.values(WorkspaceRole).join(', ')}`,
   })
   role: WorkspaceRole;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Room key is required' })
+  roomKey: string;
+
 }

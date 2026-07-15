@@ -6,7 +6,7 @@ import { Workspace, WorkspaceSchema } from './schemas/workspace.schema';
 import { MailsService } from 'src/mails/mails.service';
 import { ChatsModule } from 'src/chats/chats.module';
 import { InvitesModule } from 'src/invites/invites.module';
-import { InvitesService } from 'src/invites/invites.service';
+import { UsersModule } from 'src/users/users.module';
 
 @Module({
   controllers: [WorkspacesController],
@@ -16,7 +16,8 @@ import { InvitesService } from 'src/invites/invites.service';
       { name: Workspace.name, schema: WorkspaceSchema },
     ]),
     ChatsModule,
-    forwardRef(() => InvitesModule)
+    forwardRef(() => InvitesModule),
+    UsersModule,
   ],
   exports: [WorkspacesService]
 })

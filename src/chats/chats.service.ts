@@ -13,17 +13,14 @@ import { Chat } from './schemas/chat.schema';
 import { SendMessageDto } from './dtos/send-message.dto';
 import { MessageStatus } from './constants/message-status';
 import { AddParticipantsDto } from './dtos/add-participants.dto';
-import {
-  normalizeItem,
-  normalizeList,
-} from 'src/shared/utils/normalize-response';
+import { MessageType } from './constants/message-type';
 
 @Injectable()
 export class ChatsService {
   constructor(
     @InjectModel(Message.name) private readonly messageModel: Model<Message>,
     @InjectModel(Chat.name) private readonly chatModel: Model<Chat>,
-  ) {}
+  ) { }
 
   async createChat(dto: CreateChatDto, user: AuthorizedUser) {
     const isChannel = dto.isChannel ?? false;
@@ -49,6 +46,20 @@ export class ChatsService {
         isChannel,
         participants: participants.map((p) => new Types.ObjectId(p)),
       });
+
+      const systemMessage = await this.messageModel.create({
+        type: MessageType.system,
+        senderId: new Types.ObjectId(user.id),
+        chatKey: chatKey,
+        content: `Welcome to the channel ${dto.name}`,
+        metadata: {
+          addeddUsers: dto.participants?.length ? dto.participants.map(p => new Types.ObjectId(p)) : [],
+        },
+      });
+
+      //TODO: Fire Event for the users added by initiator here.
+
+      await this.updateLastMessage(chatKey, systemMessage._id);
       return this.getSingleChat(createdChat.chatKey, user.id);
     } else {
       if (!dto.participants || dto.participants.length !== 1) {
@@ -75,6 +86,14 @@ export class ChatsService {
         isChannel,
         participants: ids.map((id) => new Types.ObjectId(id)),
       });
+
+      const systemMessage = await this.messageModel.create({
+        type: MessageType.system,
+        senderId: new Types.ObjectId(user.id),
+        chatKey: chatKey,
+        content: `${user.name} initiated a 1:1 chat with you`,
+      });
+      await this.updateLastMessage(chatKey, systemMessage._id);
       return this.getSingleChat(chatKey, user.id);
     }
   }
@@ -96,6 +115,19 @@ export class ChatsService {
 
     if (!updatedChat)
       throw new NotFoundException('Chat not found OR has already been deleted');
+
+    const systemMessage = await this.messageModel.create({
+      type: MessageType.system,
+      senderId: new Types.ObjectId(user.id),
+      chatKey: updatedChat.chatKey,
+      content: `${user.name} added ${dto.participants.map(p => `${p}`).join(', ')} to the chat`,
+      metadata: {
+        addeddUsers: dto.participants.map(p => new Types.ObjectId(p)),
+      },
+    });
+
+    //TODO Fire Event for other users
+    await this.updateLastMessage(updatedChat.chatKey, systemMessage._id);
 
     return this.getSingleChat(updatedChat.chatKey, user.id);
   }
@@ -555,6 +587,34 @@ export class ChatsService {
         },
         {
           $lookup: {
+            from: 'users',
+            let: {
+              addesUserIds: {
+                $ifNull: ['$metadata.addeddUsers', []],
+              }
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $in: ['$_id', '$$addesUserIds'],
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  id: '$_id',
+                  name: 1,
+                  email: 1,
+                },
+              }
+            ],
+            as: 'addedUsers',
+          }
+        },
+        {
+          $lookup: {
             from: 'messages',
             let: {
               previousMessageId: '$prevMessageId',
@@ -632,11 +692,13 @@ export class ChatsService {
             readBy: 1,
             readAt: 1,
             isDeleted: 1,
+            type: 1,
             isEdited: 1,
             status: 1,
             chatKey: 1,
             reactions: 1,
             mentions: 1,
+            addedUsers: 1,
             prevMessage: 1,
             createdAt: 1,
             updatedAt: 1,
@@ -709,7 +771,8 @@ export class ChatsService {
       );
 
     message.isDeleted = true;
-    await message.save();
+    await message.save({ validateBeforeSave: false });
+    return this.getMessageById(msgId);
   }
 
   async editMessage(messageId: string, userId: string, dto: SendMessageDto) {
@@ -784,6 +847,41 @@ export class ChatsService {
           },
         },
       },
+      {
+        $lookup: {
+          from: 'users',
+          let: {
+            addesUserIds: {
+              $ifNull: ['$metadata.addeddUsers', []],
+            }
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $in: ['$_id', '$$addesUserIds'],
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: '$_id',
+                name: 1,
+                email: 1,
+              },
+            }
+          ],
+          as: 'addedUsers',
+        }
+      },
+      // {
+      //   $set: {
+      //     addedUsers: {
+      //       $arrayElemAt: ['$addedUsers', 0],
+      //     },
+      //   },
+      // },
       {
         $lookup: {
           from: 'users',
@@ -919,7 +1017,9 @@ export class ChatsService {
           readAt: 1,
           isDeleted: 1,
           isEdited: 1,
+          type: 1,
           status: 1,
+          addedUsers: 1,
           chatKey: 1,
           reactions: 1,
           mentions: 1,

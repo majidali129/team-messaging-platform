@@ -16,6 +16,13 @@ export class Invite {
   workspaceId: Types.ObjectId;
 
   @Prop({
+    type: String,
+    required: [true, 'Room key is required'],
+    trim: true,
+  })
+  roomKey: string;
+
+  @Prop({
     required: [true, 'Email of invited user is required'],
     lowercase: true,
   })
