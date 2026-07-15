@@ -39,14 +39,14 @@ export class AuthController {
     @Body() body: LoginUserDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { accessToken, refreshToken } = await this.authService.login(body);
+    const { accessToken, refreshToken, user } = await this.authService.login(body);
     res.cookie('accessToken', accessToken);
     res.cookie('refreshToken', refreshToken);
     res.set('Authorization', `Bearer ${accessToken}`);
 
     return {
       message: 'Login successfull',
-      data: { accessToken, refreshToken },
+      data: { accessToken, refreshToken, user },
     };
   }
 
@@ -69,7 +69,7 @@ export class AuthController {
     const refreshToken =
       (req.cookies?.['refreshToken'] as string) ||
       (req.headers['authorization']?.replace('Bearer ', '') as string);
-    const { accessToken, refreshToken: newRefreshToken } =
+    const { accessToken, refreshToken: newRefreshToken, user } =
       await this.authService.processRefreshToken(refreshToken);
     res.cookie('accessToken', accessToken);
     res.cookie('refreshToken', newRefreshToken);
@@ -77,7 +77,7 @@ export class AuthController {
 
     return {
       message: 'Token refreshed successfully',
-      data: { accessToken, refreshToken: newRefreshToken },
+      data: { accessToken, refreshToken: newRefreshToken, user },
     };
   }
 }

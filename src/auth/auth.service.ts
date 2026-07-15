@@ -70,7 +70,7 @@ export class AuthService {
     const hashedRefreshToken = await bcrypt.hash(refreshToken, 12);
     user.refreshToken = hashedRefreshToken;
     await user.save({ validateBeforeSave: false });
-    return { accessToken, refreshToken };
+    return { accessToken, refreshToken, user: {id: user._id.toString(), name: user.name, email: user.email} };
   }
 
   async logout(userId: string) {
@@ -124,7 +124,7 @@ export class AuthService {
       user.refreshToken = hashedRefreshToken;
       await user.save({ validateBeforeSave: false });
 
-      return { accessToken, refreshToken: newRefreshToken };
+      return { accessToken, refreshToken: newRefreshToken, user: {id: user._id.toString(), name: user.name, email: user.email} };
     } catch (error) {
       if (error instanceof HttpException) throw error;
       if (error instanceof TokenExpiredError)

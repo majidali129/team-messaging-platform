@@ -12,6 +12,7 @@ import { InvitesModule } from './invites/invites.module';
 import { ChatsModule } from './chats/chats.module';
 import { EventsModule } from './events/events.module';
 import {EventEmitterModule} from '@nestjs/event-emitter'
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import {EventEmitterModule} from '@nestjs/event-emitter'
     InvitesModule,
     ChatsModule,
     EventsModule,
+    UploadsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
