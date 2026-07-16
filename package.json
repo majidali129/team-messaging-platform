@@ -59,6 +59,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/multer": "^2.1.0",
     "@types/node": "^24.12.4",
+    "@types/streamifier": "^0.1.2",
     "@types/supertest": "^7.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
