@@ -2,16 +2,24 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { MessageStatus } from '../constants/message-status';
 import { AttachmentSchema } from './message-attachment.schema';
-import type { MessageAttachment } from '../types/types';
+import type { MessageAttachment, MessageReadBy } from '../types/types';
 import { MessageType } from '../constants/message-type';
+import { MessageReadBySchema } from './message-readby-schema';
 
 export type MessageDocument = HydratedDocument<Message>;
 
 @Schema({ timestamps: true })
 export class Message {
+
   @Prop({
-    required: [true, 'Message content is required'],
-    trim: true, 
+    required: [true, 'Client message ID is required'], trim: true,
+    type: String,
+  })
+  clientMsgId: string;
+
+  @Prop({
+    type: String,
+    default: ''
   })
   content: string;
 
@@ -51,16 +59,10 @@ export class Message {
   chatKey: string;
 
   @Prop({
-    type: [{ type: Types.ObjectId, ref: 'User' }],
+    type: [MessageReadBySchema],
     default: [],
   })
-  readBy?: Types.ObjectId[]; // Array of user IDs who have read the message in group conversations
-
-  @Prop({
-    type: Date,
-    default: null,
-  })
-  readAt: Date; // exact timestamp when the message was read by the user in 1:1 or group conversations
+  readBy?: MessageReadBy[]; 
 
   @Prop({
     type: [AttachmentSchema],

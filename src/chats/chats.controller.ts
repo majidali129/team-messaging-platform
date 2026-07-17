@@ -17,6 +17,7 @@ import type { AuthorizedUser } from 'src/shared/types/auth-user';
 import { SendMessageDto } from './dtos/send-message.dto';
 import { AuthGuard } from 'src/shared/guards/auth.guard';
 import { AddParticipantsDto } from './dtos/add-participants.dto';
+import { MessageReadDto } from './dtos/message-read.dto';
 
 @UseGuards(AuthGuard)
 @Controller()
@@ -102,9 +103,9 @@ export class ChatsController {
   @Post('messages/:messageId/read')
   async markMessageAsRead(
     @User() user: AuthorizedUser,
-    @Param('messageId') messageId: string,
+    @Body() dto: MessageReadDto,
   ) {
-    await this.chatService.markMessageAsRead(messageId, user.id);
+    await this.chatService.markMessageAsRead(user.id, dto);
     return {
       statusCode: HttpStatus.OK,
       message: 'Message marked as read',

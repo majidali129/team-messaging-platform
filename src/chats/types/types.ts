@@ -14,11 +14,18 @@ export interface JoinRoomPayload {
 
 export interface MessageAttachment {
   url: string;
-  type: MessageAttachmentType;
+  publicId: string;
+  resourceType: MessageAttachmentType; // image pdf video audio
   name: string;
 }
 
+export interface MessageReadBy {
+  userId: string;
+  readAt: Date;
+}
+
 export interface SendMessagePayload {
+  clientMsgId: string;
   chatKey: string;
   content: string;
   mentions?: string[];
@@ -42,7 +49,8 @@ export interface TypingUpdatePayload {
   isTyping: boolean;
 }
 
-export interface ReadMessagePayload {
+export interface MessageReadPayload {
+  chatKey: string;
   messageId: string;
 }
 

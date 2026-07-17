@@ -1,4 +1,4 @@
-import { Controller, Get, HttpStatus, Post, UploadedFile, UseGuards, UseInterceptors, Body } from "@nestjs/common";
+import { Controller, Get, HttpStatus, Post, UploadedFile, UseGuards, UseInterceptors, Body, Query } from "@nestjs/common";
 import { CloudinaryService } from "./cloudinary.service";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { AuthGuard } from "src/shared/guards/auth.guard";
@@ -24,9 +24,9 @@ export class CloudinaryController {
     }
 
     @UseGuards(AuthGuard)
-    @Post('generate-signature')
-    async generateSignature(@User() user: AuthorizedUser,@Body() dto: GetSignedSignatureDto) {
-        const signatureData = this.cloudinaryService.generateSignature(user, dto);
+    @Get('generate-signature')
+    async generateSignature(@User() user: AuthorizedUser) {
+        const signatureData = this.cloudinaryService.generateSignature(user);
         return {
             statusCode: HttpStatus.OK,
             message: 'Signature generated successfully',

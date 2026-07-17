@@ -9,10 +9,11 @@ export const Events = {
   MESSAGE_READ: 'message:read',
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
-
+  
   // Server → Client
   MESSAGE_RECEIVE: 'message:receive',
   MESSAGE_DELETED: 'message:deleted',
+  MESSAGE_READ_RECEIPT: 'message:read:receipt',
   MESSAGE_EDITED: 'message:edited',
   TYPING_UPDATE: 'typing:update',
   PRESENCE_ONLINE: 'presence:online',

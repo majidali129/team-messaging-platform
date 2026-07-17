@@ -14,8 +14,8 @@ export class MailsService {
     workspaceName: string,
     token: string,
   ) {
-    const baseUrl = this.configService.get('APP_URL') as string;
-    const inviteUrl = `${baseUrl}/invitation/accept?token=${token}`;
+    const baseUrl = this.configService.get('CLIENT_URL') as string;
+    const inviteUrl = `${baseUrl}/invites/accept?token=${token}`;
 
     const htmlContent = this.getInvitationTemplate(
       inviterName,

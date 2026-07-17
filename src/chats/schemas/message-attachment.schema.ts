@@ -7,11 +7,16 @@ export class Attachment {
   url: string;
 
   @Prop({
+    required: true, trim: true
+  })
+  publicId: string
+
+  @Prop({
     required: true,
     type: String,
     enum: Object.values(MessageAttachmentType),
   })
-  type: MessageAttachmentType;
+  resourceType: MessageAttachmentType;
 
   @Prop({ required: true, trim: true })
   name: string;

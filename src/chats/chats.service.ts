@@ -14,6 +14,7 @@ import { SendMessageDto } from './dtos/send-message.dto';
 import { MessageStatus } from './constants/message-status';
 import { AddParticipantsDto } from './dtos/add-participants.dto';
 import { MessageType } from './constants/message-type';
+import { MessageReadPayload } from './types/types';
 
 @Injectable()
 export class ChatsService {
@@ -469,11 +470,15 @@ export class ChatsService {
   async sendMessage(user: AuthorizedUser, dto: SendMessageDto) {
     await this.getSingleChat(dto.chatKey, user.id);
 
+    console.log('dto: ', dto)
+
     const createdMsg = await this.messageModel.create({
+      clientMsgId: dto.clientMsgId,
       content: dto.content,
       senderId: new Types.ObjectId(user.id),
       chatKey: dto.chatKey,
       status: MessageStatus.delivered,
+      type: MessageType.user,
       mentions: (dto.mentions ?? []).map((id) => new Types.ObjectId(id)),
       attachments: dto.attachments ?? [],
     });
@@ -530,12 +535,19 @@ export class ChatsService {
             },
           },
         },
+   
         {
           $lookup: {
             from: 'users',
             let: {
               readerIds: {
-                $ifNull: ['$readBy', []],
+                $map: {
+                  input: {
+                    $ifNull: ['$readBy', []],
+                  },
+                  as: 'reader',
+                  in: '$$reader.userId',
+                },
               },
             },
             pipeline: [
@@ -549,7 +561,9 @@ export class ChatsService {
               {
                 $project: {
                   _id: 0,
-                  id: '$_id',
+                  id: {
+                    $toString: '$_id',
+                  },
                   name: 1,
                   email: 1,
                 },
@@ -696,6 +710,7 @@ export class ChatsService {
             isEdited: 1,
             status: 1,
             chatKey: 1,
+            clientMsgId: 1,
             reactions: 1,
             mentions: 1,
             addedUsers: 1,
@@ -726,36 +741,41 @@ export class ChatsService {
     return message;
   }
 
-  async markMessageAsRead(messageId: string, userId: string): Promise<void> {
-    await this.messageModel
+  async markMessageAsRead(userId: string, payload: MessageReadPayload) {
+    const updatedMessage = await this.messageModel
       .findOneAndUpdate(
         {
-          _id: new Types.ObjectId(messageId),
-          senderId: { $ne: new Types.ObjectId(userId) },
-          readBy: { $ne: new Types.ObjectId(userId) },
+          chatKey: payload.chatKey,
+          _id: new Types.ObjectId(payload.messageId),
         },
         {
-          $addToSet: { readBy: new Types.ObjectId(userId) },
-          $set: { status: MessageStatus.read, readAt: new Date() },
+          $addToSet: { readBy: { userId: new Types.ObjectId(userId), readAt: new Date() } },
+          $set: {status: MessageStatus.read}
         },
-      )
-      .lean();
+        { returnDocument: 'after' },
+      );
+
+    if (!updatedMessage) {
+      throw new NotFoundException('Message not found');
+    }
+
+    return this.getMessageById(payload.messageId);
   }
 
   async markAllMessagesAsRead(chatKey: string, userId: string): Promise<void> {
-    await this.messageModel
-      .updateMany(
-        {
-          chatKey,
-          senderId: { $ne: new Types.ObjectId(userId) },
-          readBy: { $ne: new Types.ObjectId(userId) },
-        },
-        {
-          $addToSet: { readBy: new Types.ObjectId(userId) },
-          $set: { status: MessageStatus.read, readAt: new Date() },
-        },
-      )
-      .lean();
+    const { modifiedCount } = await this.messageModel.updateMany({
+      chatKey
+    },
+      {
+        $addToSet: { readBy: new Types.ObjectId(userId) },
+        $set: { status: MessageStatus.read, readAt: new Date() },
+      },
+
+    );
+
+    if (modifiedCount !== 1) {
+      throw new NotFoundException('Messages not found');
+    }
   }
 
   async deleteMessage(msgId: string, userId: string) {
@@ -887,7 +907,13 @@ export class ChatsService {
           from: 'users',
           let: {
             readerIds: {
-              $ifNull: ['$readBy', []],
+              $map: {
+                input: {
+                  $ifNull: ['$readBy', []],
+                },
+                as: 'reader',
+                in: '$$reader.userId',
+              },
             },
           },
           pipeline: [
@@ -901,7 +927,9 @@ export class ChatsService {
             {
               $project: {
                 _id: 0,
-                id: '$_id',
+                id: {
+                  $toString: '$_id',
+                },
                 name: 1,
                 email: 1,
               },
@@ -1019,6 +1047,7 @@ export class ChatsService {
           isEdited: 1,
           type: 1,
           status: 1,
+          clientMsgId: 1,
           addedUsers: 1,
           chatKey: 1,
           reactions: 1,

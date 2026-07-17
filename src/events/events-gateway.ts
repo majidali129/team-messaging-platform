@@ -21,6 +21,7 @@ import type {
   JoinRoomPayload,
   MemberRemovedPayload,
   MessageDeletedPayload,
+  MessageReadPayload,
   PresencePayload,
   SendMessagePayload,
   TypingUpdatePayload,
@@ -159,10 +160,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() socket: AuthenticatedSocket,
     @MessageBody() payload: SendMessagePayload,
   ) {
+
+    console.log('payload_socket: ', payload)
     const message = await this.chatsService.sendMessage(socket.user, {
+      clientMsgId: payload.clientMsgId,
       chatKey: payload.chatKey,
       content: payload.content,
       mentions: payload.mentions,
+      attachments: payload.attachments ?? [],
     });
     this.server.to(payload.chatKey).emit(Events.MESSAGE_RECEIVE, message);
   }
@@ -171,10 +176,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage(Events.MESSAGE_EDITED)
   async handleMessageEdit(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: EditMessagePayload) {
     const message = await this.chatsService.editMessage(payload.messageId, socket.user.id, {
+      clientMsgId: payload.clientMsgId,
       chatKey: payload.chatKey,
       content: payload.content,
       mentions: payload.mentions,
-      attachments: payload.attachments ?? []
+      attachments: payload.attachments ?? [],
     });
     this.server.to(payload.chatKey).emit(Events.MESSAGE_EDITED, message);
     this.logger.log(`Message edited: ${payload.messageId} (chat: ${payload.chatKey})`);
@@ -187,6 +193,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(payload.chatKey).emit(Events.MESSAGE_DELETED, message);
     this.logger.log(`Message deleted: ${payload.messageId} (chat: ${payload.chatKey})`);
     return { event: Events.MESSAGE_DELETED, payload };
+  }
+
+  @SubscribeMessage(Events.MESSAGE_READ)
+  async handleMessageRead(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: MessageReadPayload) {
+    const message = await this.chatsService.markMessageAsRead(socket.user.id, payload);
+    console.log('message_read: ', message);
+    this.server.to(payload.chatKey).emit(Events.MESSAGE_READ_RECEIPT, message);
+    this.logger.log(`Message read: ${payload.messageId} (chat: ${payload.chatKey})`);
+    return { event: Events.MESSAGE_READ_RECEIPT, payload };
   }
 
   @SubscribeMessage(Events.TYPING_UPDATE)

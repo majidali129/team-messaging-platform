@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { CloudinaryResponse } from './cloudinary-response';
 import { v2 as cloudinary } from 'cloudinary';
 import streamifier from 'streamifier'
@@ -21,11 +21,11 @@ async uploadFile (file: Express.Multer.File): Promise<CloudinaryResponse> {
     });
 };
 
-generateSignature(user: AuthorizedUser, dto: GetSignedSignatureDto){
+generateSignature(user: AuthorizedUser){
     const timestamp = Math.floor(new Date().getTime() / 1000);
     const paramsToSign = {
         timestamp,
-        folder: `${dto.folderName}/${user.id}-${user.email.split('@')[0]}`,
+        folder: `teams-messaging/${user.id}-${user.email.split('@')[0]}`,
         invalidate: true,
     };
 
@@ -35,8 +35,8 @@ generateSignature(user: AuthorizedUser, dto: GetSignedSignatureDto){
         timestamp,
         uploadUrl: process.env.CLOUDINARY_UPLOAD_URL!,
         cloudName: process.env.CLOUDINARY_CLOUD_NAME!,
-        folder: paramsToSign.folder,
-        apiKey: process.env.CLOUDINARY_API_KEY!,
+        folderName: paramsToSign.folder,
+        api_key: process.env.CLOUDINARY_API_KEY!,
     }
 }
 }
