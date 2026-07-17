@@ -15,12 +15,26 @@ import type { AuthorizedUser } from 'src/shared/types/auth-user';
 import { AuthGuard } from 'src/shared/guards/auth.guard';
 import { AcceptInviteDto } from './dtos/accept-invite.dto';
 import { InviteStatus } from './constants/status';
+import { PreviewInviteDto } from './dtos/preview-invite.dto';
 
-@UseGuards(AuthGuard)
 @Controller('invites')
 export class InvitesController {
   constructor(private readonly invitesService: InvitesService) {}
 
+  @Get('preview')
+  async previewInvite(@Query() query: PreviewInviteDto) {
+    const preview = await this.invitesService.previewInvite(
+      query.inviteId,
+      query.token,
+    );
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Invite preview fetched successfully',
+      data: preview,
+    };
+  }
+
+  @UseGuards(AuthGuard)
   @Post()
   async createInvite(
     @Body() dto: CreateInviteDto,
@@ -35,13 +49,14 @@ export class InvitesController {
     };
   }
 
+  @UseGuards(AuthGuard)
   @Post(':id/respond')
   async respondToInvite(
     @Body() dto: AcceptInviteDto,
     @Param('id') id: string,
     @User() user: AuthorizedUser,
   ) {
-    await this.invitesService.respondToInvite(
+    const { workspaceId } = await this.invitesService.respondToInvite(
       dto,
       id,
       user,
@@ -52,9 +67,11 @@ export class InvitesController {
       statusCode: HttpStatus.OK,
       message:
         `Invite ${message} successfully. ${successMessage}`,
+      data: { workspaceId },
     };
   }
 
+  @UseGuards(AuthGuard)
   @Get()
   async getAllInvitesForWorkspace(@Query() query: { workspaceId: string }) {
     const { invites, totalCount } =
@@ -66,6 +83,7 @@ export class InvitesController {
     };
   }
 
+  @UseGuards(AuthGuard)
   @Get('/received')
   async getReceivedInvitesForUser(@User() user: AuthorizedUser) {
     const { invites, total } = await this.invitesService.getReceivedInvitesForUser(user.email);
