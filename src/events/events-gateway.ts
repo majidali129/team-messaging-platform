@@ -16,6 +16,7 @@ import { ChatsService } from 'src/chats/chats.service';
 import { Events } from 'src/events/constants/events';
 import type {
   AuthenticatedSocket,
+  ChatParticipantsAddedPayload,
   EditMessagePayload,
   InviteAcceptedPayload,
   JoinRoomPayload,
@@ -78,6 +79,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         await socket.join(workspace.roomKey);
       });
 
+      // Join every chat room the user participates in (not just the one
+      // currently open) so their socket keeps receiving message events for
+      // chat-list previews, unread counts, etc. even when that chat isn't
+      // open on screen.
+      const chatKeys = await this.chatsService.getUserChatKeys(userId);
+      await Promise.all(chatKeys.map((chatKey) => socket.join(chatKey)));
+
       // track presence
       if (!this.presence.has(userId)) {
         this.presence.set(userId, new Set());
@@ -132,6 +140,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(payload.roomKey).emit(Events.MEMBER_REMOVED, payload);
     this.logger.log(`Member removed: ${payload.userId} (room: ${payload.roomKey})`);
     return { event: Events.MEMBER_REMOVED, payload };
+  }
+
+  // Newly added chat participants haven't joined the chatKey room yet (that
+  // only happens at socket connect time), so without this they'd miss live
+  // message events for the chat until they reconnect.
+  @OnEvent(Events.CHAT_PARTICIPANTS_ADDED)
+  handleChatParticipantsAdded(payload: ChatParticipantsAddedPayload) {
+    payload.participantIds.forEach((userId) => {
+      const socketIds = this.presence.get(userId);
+      if (!socketIds) return;
+      socketIds.forEach((socketId) => {
+        this.server.sockets.sockets.get(socketId)?.join(payload.chatKey);
+      });
+    });
+    this.logger.log(
+      `Joined ${payload.participantIds.length} participant(s) to chat room: ${payload.chatKey}`,
+    );
   }
 
   // ROOMS ===========================

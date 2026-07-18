@@ -2,6 +2,7 @@ export const Events = {
   INVITE_ACCEPTED: 'invite:accepted',
   INVITE_DECLINED: 'invite:declined',
   MEMBER_REMOVED: 'member:removed',
+  CHAT_PARTICIPANTS_ADDED: 'chat:participants:added',
   // Client → Server
   ROOM_JOIN: 'room:join',
   ROOM_LEAVE: 'room:leave',

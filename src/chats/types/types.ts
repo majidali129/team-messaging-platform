@@ -73,3 +73,8 @@ export interface MemberRemovedPayload {
   userId: string;
   name: string;
 }
+
+export interface ChatParticipantsAddedPayload {
+  chatKey: string;
+  participantIds: string[];
+}

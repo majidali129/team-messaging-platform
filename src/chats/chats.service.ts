@@ -15,12 +15,15 @@ import { MessageStatus } from './constants/message-status';
 import { AddParticipantsDto } from './dtos/add-participants.dto';
 import { MessageType } from './constants/message-type';
 import { MessageReadPayload } from './types/types';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Events } from 'src/events/constants/events';
 
 @Injectable()
 export class ChatsService {
   constructor(
     @InjectModel(Message.name) private readonly messageModel: Model<Message>,
     @InjectModel(Chat.name) private readonly chatModel: Model<Chat>,
+    private readonly eventEmitter: EventEmitter2,
   ) { }
 
   async createChat(dto: CreateChatDto, user: AuthorizedUser) {
@@ -58,7 +61,12 @@ export class ChatsService {
         },
       });
 
-      //TODO: Fire Event for the users added by initiator here.
+      if (dto.participants?.length) {
+        this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
+          chatKey,
+          participantIds: dto.participants,
+        });
+      }
 
       await this.updateLastMessage(chatKey, systemMessage._id);
       return this.getSingleChat(createdChat.chatKey, user.id);
@@ -94,6 +102,12 @@ export class ChatsService {
         chatKey: chatKey,
         content: `${user.name} initiated a 1:1 chat with you`,
       });
+
+      this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
+        chatKey,
+        participantIds: [dto.participants[0]],
+      });
+
       await this.updateLastMessage(chatKey, systemMessage._id);
       return this.getSingleChat(chatKey, user.id);
     }
@@ -127,10 +141,26 @@ export class ChatsService {
       },
     });
 
-    //TODO Fire Event for other users
+    this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
+      chatKey: updatedChat.chatKey,
+      participantIds: dto.participants,
+    });
+
     await this.updateLastMessage(updatedChat.chatKey, systemMessage._id);
 
     return this.getSingleChat(updatedChat.chatKey, user.id);
+  }
+
+  /** All chatKeys the user participates in, across every workspace. Used to
+   * auto-join their socket to every chat room on connect, so they keep
+   * receiving message events (and can update chat-list previews) for chats
+   * they aren't currently viewing. */
+  async getUserChatKeys(userId: string): Promise<string[]> {
+    const chats = await this.chatModel
+      .find({ participants: new Types.ObjectId(userId) })
+      .select('chatKey')
+      .lean();
+    return chats.map((chat) => chat.chatKey);
   }
 
   async getAllChats(workspaceId: string, userId: string) {

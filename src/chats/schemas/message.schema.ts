@@ -12,10 +12,11 @@ export type MessageDocument = HydratedDocument<Message>;
 export class Message {
 
   @Prop({
-    required: [true, 'Client message ID is required'], trim: true,
+    trim: true,
+    required: false,
     type: String,
   })
-  clientMsgId: string;
+  clientMsgId?: string;
 
   @Prop({
     type: String,
