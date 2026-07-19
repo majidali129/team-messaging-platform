@@ -253,6 +253,7 @@ export class ChatsService {
                   createdAt: 1,
                   sender: 1,
                   attachments: 1,
+                  type: 1
                 },
               },
             ],
