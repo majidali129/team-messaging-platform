@@ -78,3 +78,7 @@ export interface ChatParticipantsAddedPayload {
   chatKey: string;
   participantIds: string[];
 }
+
+export interface PresenceSnapshotPayload {
+  onlineUserIds: string[];
+}

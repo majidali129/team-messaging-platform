@@ -3,7 +3,6 @@ import { CloudinaryResponse } from './cloudinary-response';
 import { v2 as cloudinary } from 'cloudinary';
 import streamifier from 'streamifier'
 import { AuthorizedUser } from 'src/shared/types/auth-user';
-import { GetSignedSignatureDto } from './dtos/get-signed-signature.dto';
 
 @Injectable()
 export class CloudinaryService {
@@ -30,10 +29,11 @@ generateSignature(user: AuthorizedUser){
     };
 
     const signature = cloudinary.utils.api_sign_request(paramsToSign, process.env.CLOUDINARY_API_SECRET!);
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/auto/upload`;
     return {
         signature,
         timestamp,
-        uploadUrl: process.env.CLOUDINARY_UPLOAD_URL!,
+        uploadUrl,
         cloudName: process.env.CLOUDINARY_CLOUD_NAME!,
         folderName: paramsToSign.folder,
         api_key: process.env.CLOUDINARY_API_KEY!,

@@ -46,6 +46,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   server: Server;
   private readonly logger = new Logger(ChatGateway.name);
   private presence = new Map<string, Set<string>>();
+  private tabVisibility = new Map<string, boolean>();
+  private lastKnownOnline = new Map<string, boolean>();
 
   constructor(
     private readonly chatsService: ChatsService,
@@ -53,6 +55,35 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly jwtService: JwtService,
     private readonly workspacesService: WorkspacesService,
   ) {}
+
+  private isSocketVisible(userId: string): boolean {
+    return this.tabVisibility.get(userId) ?? true;
+  }
+
+  private isUserOnline(userId: string): boolean {
+    const socketIds = this.presence.get(userId);
+    if (!socketIds || socketIds.size === 0) return false;
+    return Array.from(socketIds).some(id => this.isSocketVisible(id))
+  }
+
+  private async broadcastPresenceChange(
+    userId: string,
+    userName: string,
+  ): Promise<void> {
+    const online = this.isUserOnline(userId);
+    const wasOnline = this.lastKnownOnline.get(userId) ?? false;
+    if (online === wasOnline) return;
+    this.lastKnownOnline.set(userId, online);
+    const event = online ? Events.PRESENCE_ONLINE : Events.PRESENCE_OFFLINE;
+    const userWorkspaces = await this.workspacesService.findAllByUserId(userId);
+    userWorkspaces.forEach((workspace) => {
+      this.server.to(workspace.roomKey).emit(event, {
+        roomKey: workspace.roomKey,
+        userId,
+        name: userName,
+      });
+    });
+  }
 
   afterInit() {
     this.logger.log('ChatGateway initialized');
@@ -79,20 +110,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         await socket.join(workspace.roomKey);
       });
 
-      // Join every chat room the user participates in (not just the one
-      // currently open) so their socket keeps receiving message events for
-      // chat-list previews, unread counts, etc. even when that chat isn't
-      // open on screen.
       const chatKeys = await this.chatsService.getUserChatKeys(userId);
       await Promise.all(chatKeys.map((chatKey) => socket.join(chatKey)));
 
       // track presence
-      if (!this.presence.has(userId)) {
-        this.presence.set(userId, new Set());
-      }
+      if (!this.presence.has(userId)) this.presence.set(userId, new Set());
       this.presence.get(userId)!.add(socket.id);
+      this.tabVisibility.set(socket.id, true);
 
-      console.log(this.presence)
+      const onlineUserIds = Array.from(this.presence.keys()).filter(id => id !== userId && this.isUserOnline(id))
+
+      socket.emit(Events.PRESENCE_SNAPSHOT, { onlineUserIds });
+      await this.broadcastPresenceChange(userId, socket.user.name);
+
       if (this.presence.get(userId)!.size > 0) {
         const presencePayload = (workspace: Workspace): PresencePayload => ({
           roomKey: workspace.roomKey,
@@ -118,12 +148,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const userId = socket.user.id;
     const sockets = this.presence.get(userId);
 
+    this.tabVisibility.delete(socket.id);
+
     if (sockets) {
       sockets.delete(socket.id);
-      if (sockets.size === 0) {
-        this.presence.delete(userId);
-      }
+      if (sockets.size === 0) this.presence.delete(userId);
     }
+    this.broadcastPresenceChange(userId, socket.user.name);
+
     this.logger.log(`Disconnected: ${userId} (socket: ${socket.id})`);
   }
 
@@ -142,9 +174,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return { event: Events.MEMBER_REMOVED, payload };
   }
 
-  // Newly added chat participants haven't joined the chatKey room yet (that
-  // only happens at socket connect time), so without this they'd miss live
-  // message events for the chat until they reconnect.
   @OnEvent(Events.CHAT_PARTICIPANTS_ADDED)
   handleChatParticipantsAdded(payload: ChatParticipantsAddedPayload) {
     payload.participantIds.forEach((userId) => {
@@ -240,6 +269,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       name: payload.name,
       isTyping: payload.isTyping,
     });
+  }
+
+  
+  @SubscribeMessage(Events.PRESENCE_TAB_HIDDEN)
+  async handleTabHidden(@ConnectedSocket() socket: AuthenticatedSocket) {
+    if (!socket.user) return;
+    this.tabVisibility.set(socket.id, false);
+    await this.broadcastPresenceChange(socket.user.id, socket.user.name);
+  }
+  @SubscribeMessage(Events.PRESENCE_TAB_VISIBLE)
+  async handleTabVisible(@ConnectedSocket() socket: AuthenticatedSocket) {
+    if (!socket.user) return;
+    this.tabVisibility.set(socket.id, true);
+    await this.broadcastPresenceChange(socket.user.id, socket.user.name);
   }
 
   private extractToken(socket: AuthenticatedSocket) {
