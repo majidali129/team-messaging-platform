@@ -77,6 +77,26 @@ export interface MemberRemovedPayload {
 export interface ChatParticipantsAddedPayload {
   chatKey: string;
   participantIds: string[];
+  notifyUserIds?: string[];
+  workspaceId: string;
+  roomKey?: string;
+  addedBy?: string;
+  addedByName?: string;
+  chatName?: string;
+  isChannel?: boolean;
+  systemMessage?: Record<string, unknown>;
+}
+
+export interface ChatCreatedPayload {
+  workspaceId: string;
+  roomKey?: string;
+  chatKey: string;
+  participantIds: string[];
+  notifyUserIds: string[];
+  createdBy: string;
+  createdByName: string;
+  chatName?: string;
+  isChannel: boolean;
 }
 
 export interface PresenceSnapshotPayload {

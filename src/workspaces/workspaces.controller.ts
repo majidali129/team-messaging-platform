@@ -54,8 +54,8 @@ export class WorkspacesController {
 
   @UseGuards(WorkspaceAccessGuard)
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const { workspace, chatsCount } = await this.workspacesService.findOne(id);
+  async findOne(@Param('id') id: string, @User() user: AuthorizedUser) {
+    const { workspace, chatsCount } = await this.workspacesService.findOne(id, user.id);
     return {
       statusCode: HttpStatus.OK,
       message: 'Workspace fetched',

@@ -153,7 +153,16 @@ export class WorkspacesService {
     return workspaces;
   }
 
-  async findOne(id: string) {
+  async getRoomKeyById(workspaceId: string): Promise<string | null> {
+    const workspace = await this.workspaceModel
+      .findById(workspaceId)
+      .select('roomKey')
+      .lean()
+      .exec();
+    return workspace?.roomKey ?? null;
+  }
+
+  async findOne(id: string, userId: string) {
     const aggregatedWorkspace = await this.workspaceModel.aggregate([
       { $match: { _id: new Types.ObjectId(id) } },
       {
@@ -199,7 +208,7 @@ export class WorkspacesService {
 
     const workspace = aggregatedWorkspace[0];
 
-    const chatsCount = await this.chatService.getChatsCount(id);
+    const chatsCount = await this.chatService.getChatsCount(id, userId);
     return { workspace, chatsCount };
   }
 
@@ -370,7 +379,7 @@ export class WorkspacesService {
         name: member.name,
       }
       this.eventEmitter.emit(Events.MEMBER_REMOVED, payload);
-    return this.findOne(workspaceId);
+    return this.findOne(workspaceId, userId);
   }
 
 }

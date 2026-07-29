@@ -65,11 +65,25 @@ export class ChatsService {
         this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
           chatKey,
           participantIds: dto.participants,
+          workspaceId: dto.workspaceId,
         });
       }
 
       await this.updateLastMessage(chatKey, systemMessage._id);
-      return this.getSingleChat(createdChat.chatKey, user.id);
+      const chat = await this.getSingleChat(createdChat.chatKey, user.id);
+
+      this.eventEmitter.emit(Events.CHAT_CREATED, {
+        workspaceId: dto.workspaceId,
+        chatKey,
+        participantIds: participants,
+        notifyUserIds: dto.participants ?? [],
+        createdBy: user.id,
+        createdByName: user.name,
+        chatName: dto.name,
+        isChannel: true,
+      });
+
+      return chat;
     } else {
       if (!dto.participants || dto.participants.length !== 1) {
         throw new BadRequestException(
@@ -106,10 +120,23 @@ export class ChatsService {
       this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
         chatKey,
         participantIds: [dto.participants[0]],
+        workspaceId: dto.workspaceId,
       });
 
       await this.updateLastMessage(chatKey, systemMessage._id);
-      return this.getSingleChat(chatKey, user.id);
+      const chat = await this.getSingleChat(chatKey, user.id);
+
+      this.eventEmitter.emit(Events.CHAT_CREATED, {
+        workspaceId: dto.workspaceId,
+        chatKey,
+        participantIds: ids,
+        notifyUserIds: [dto.participants[0]],
+        createdBy: user.id,
+        createdByName: user.name,
+        isChannel: false,
+      });
+
+      return chat;
     }
   }
 
@@ -141,20 +168,23 @@ export class ChatsService {
       },
     });
 
+    await this.updateLastMessage(updatedChat.chatKey, systemMessage._id);
+    const formattedMessage = await this.getMessageById(systemMessage._id.toString());
+
     this.eventEmitter.emit(Events.CHAT_PARTICIPANTS_ADDED, {
       chatKey: updatedChat.chatKey,
-      participantIds: dto.participants,
+      participantIds: dto.participants.map(String),
+      notifyUserIds: dto.participants.map(String),
+      workspaceId: updatedChat.workspaceId.toString(),
+      addedBy: user.id,
+      addedByName: user.name,
+      chatName: updatedChat.name,
+      isChannel: updatedChat.isChannel,
+      systemMessage: formattedMessage,
     });
-
-    await this.updateLastMessage(updatedChat.chatKey, systemMessage._id);
 
     return this.getSingleChat(updatedChat.chatKey, user.id);
   }
-
-  /** All chatKeys the user participates in, across every workspace. Used to
-   * auto-join their socket to every chat room on connect, so they keep
-   * receiving message events (and can update chat-list previews) for chats
-   * they aren't currently viewing. */
   async getUserChatKeys(userId: string): Promise<string[]> {
     const chats = await this.chatModel
       .find({ participants: new Types.ObjectId(userId) })
@@ -290,9 +320,10 @@ export class ChatsService {
     return { chats, total };
   }
 
-  async getChatsCount(workspaceId: string) {
+  async getChatsCount(workspaceId: string, userId: string) {
     return this.chatModel.countDocuments({
       workspaceId: new Types.ObjectId(workspaceId),
+      participants: { $in: [new Types.ObjectId(userId)] },
     });
   }
 

@@ -16,6 +16,7 @@ import { ChatsService } from 'src/chats/chats.service';
 import { Events } from 'src/events/constants/events';
 import type {
   AuthenticatedSocket,
+  ChatCreatedPayload,
   ChatParticipantsAddedPayload,
   EditMessagePayload,
   InviteAcceptedPayload,
@@ -56,14 +57,42 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly workspacesService: WorkspacesService,
   ) {}
 
-  private isSocketVisible(userId: string): boolean {
-    return this.tabVisibility.get(userId) ?? true;
+  private isSocketVisible(socketId: string): boolean {
+    return this.tabVisibility.get(socketId) ?? true;
   }
 
   private isUserOnline(userId: string): boolean {
     const socketIds = this.presence.get(userId);
     if (!socketIds || socketIds.size === 0) return false;
-    return Array.from(socketIds).some(id => this.isSocketVisible(id))
+    return Array.from(socketIds).some((id) => this.isSocketVisible(id));
+  }
+
+  private getConnectedSocket(socketId: string): AuthenticatedSocket | undefined {
+    const sockets = this.server.sockets as unknown as
+      | Map<string, AuthenticatedSocket>
+      | { sockets: Map<string, AuthenticatedSocket> };
+
+    if (sockets instanceof Map) {
+      return sockets.get(socketId);
+    }
+
+    return sockets.sockets?.get(socketId);
+  }
+
+  private joinUserSocketsToRoom(userId: string, room: string): void {
+    const socketIds = this.presence.get(userId);
+    if (!socketIds) return;
+    socketIds.forEach((socketId) => {
+      this.getConnectedSocket(socketId)?.join(room);
+    });
+  }
+
+  private emitToUser(userId: string, event: string, payload: unknown): void {
+    const socketIds = this.presence.get(userId);
+    if (!socketIds) return;
+    socketIds.forEach((socketId) => {
+      this.getConnectedSocket(socketId)?.emit(event, payload);
+    });
   }
 
   private async broadcastPresenceChange(
@@ -104,7 +133,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const userId = socket.user.id;
 
-      // join workspaces rooms
       const userWorkspaces= await this.workspacesService.findAllByUserId(userId);
       userWorkspaces.forEach(async (workspace) => {
         await socket.join(workspace.roomKey);
@@ -174,17 +202,60 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return { event: Events.MEMBER_REMOVED, payload };
   }
 
-  @OnEvent(Events.CHAT_PARTICIPANTS_ADDED)
-  handleChatParticipantsAdded(payload: ChatParticipantsAddedPayload) {
-    payload.participantIds.forEach((userId) => {
-      const socketIds = this.presence.get(userId);
-      if (!socketIds) return;
-      socketIds.forEach((socketId) => {
-        this.server.sockets.sockets.get(socketId)?.join(payload.chatKey);
-      });
+  @OnEvent(Events.CHAT_CREATED)
+  async handleChatCreated(payload: ChatCreatedPayload) {
+    const roomKey = await this.workspacesService.getRoomKeyById(payload.workspaceId);
+    if (!roomKey) {
+      this.logger.warn(`CHAT_CREATED: workspace ${payload.workspaceId} not found`);
+      return;
+    }
+
+    const eventPayload: ChatCreatedPayload = { ...payload, roomKey };
+
+    this.server.to(roomKey).emit(Events.CHAT_CREATED, eventPayload);
+
+    payload.notifyUserIds.forEach((userId) => {
+      this.emitToUser(userId, Events.CHAT_CREATED, eventPayload);
     });
+
+    payload.participantIds.forEach((userId) => {
+      this.joinUserSocketsToRoom(userId, payload.chatKey);
+    });
+
     this.logger.log(
-      `Joined ${payload.participantIds.length} participant(s) to chat room: ${payload.chatKey}`,
+      `Chat created: ${payload.chatKey} → notified ${payload.notifyUserIds.length} participant(s)`,
+    );
+  }
+
+  @OnEvent(Events.CHAT_PARTICIPANTS_ADDED)
+  async handleChatParticipantsAdded(payload: ChatParticipantsAddedPayload) {
+    const roomKey = await this.workspacesService.getRoomKeyById(payload.workspaceId);
+    const eventPayload = roomKey ? { ...payload, roomKey } : payload;
+    const notifyUserIds = payload.notifyUserIds ?? payload.participantIds;
+
+    if (roomKey) {
+      this.server.to(roomKey).emit(Events.CHAT_PARTICIPANTS_ADDED, eventPayload);
+    }
+
+    this.server.to(payload.chatKey).emit(Events.CHAT_PARTICIPANTS_ADDED, eventPayload);
+
+    notifyUserIds.forEach((userId) => {
+      this.emitToUser(userId, Events.CHAT_PARTICIPANTS_ADDED, eventPayload);
+    });
+
+    notifyUserIds.forEach((userId) => {
+      this.joinUserSocketsToRoom(userId, payload.chatKey);
+    });
+
+    if (payload.systemMessage) {
+      this.server.to(payload.chatKey).emit(
+        Events.MESSAGE_RECEIVE,
+        payload.systemMessage,
+      );
+    }
+
+    this.logger.log(
+      `Participants added to ${payload.chatKey} → notified ${notifyUserIds.length} user(s)`,
     );
   }
 
@@ -207,7 +278,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     await socket.leave(payload.chatKey);
     this.logger.log(`${socket.user.id} left the room: ${payload.chatKey}`);
     return { event: Events.ROOM_LEAVE, chatKey: payload.chatKey };
-  }
+  };
 
   @SubscribeMessage(Events.MESSAGE_SEND)
   async handleMessageSend(
